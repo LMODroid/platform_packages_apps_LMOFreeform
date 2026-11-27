@@ -57,7 +57,12 @@ class FreeformWindow(
     private val defaultDisplayInfo = DisplayInfo()
     private val destroyRunnable = Runnable { destroy("destroyRunnable", true) }
     private val releaseDisplayRunnable = Runnable {
-        LMOFreeformServiceHolder.releaseFreeform(this@FreeformWindow)
+        runCatching {
+            LMOFreeformServiceHolder.releaseFreeform(this@FreeformWindow)
+        }.onFailure { exception ->
+            Slog.e(TAG, "releaseFreeform failed", exception)
+        }
+        handler.post { removeView(false) }
         workerThread.quitSafely()
     }
     /**
@@ -480,7 +485,8 @@ class FreeformWindow(
         workerHandler.post {
             runCatching {
                 SystemServiceHolder.activityTaskManager.removeTask(freeformTaskStackListener!!.taskId)
-                removeView()
+                handler.removeCallbacks(destroyRunnable)
+                handler.postDelayed(destroyRunnable, WINDOW_DESTROY_WAIT_MS)
             }.onFailure { exception ->
                 Slog.e(TAG, "removeTask failed: ", exception)
                 destroy("window.close() fallback")
@@ -510,7 +516,6 @@ class FreeformWindow(
         delayDisplayRelease: Boolean = false,
     ) {
         Slog.i(TAG, "destroy ${getFreeformId()}, displayId=$displayId callReason: $callReason")
-        removeView(false)
         handler.removeCallbacks(destroyRunnable)
         SystemServiceHolder.activityTaskManager.unregisterTaskStackListener(freeformTaskStackListener)
         SystemServiceHolder.windowManager.removeRotationWatcher(rotationWatcher)
